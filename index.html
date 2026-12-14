@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Master</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+:root{--bg:#101827;--panel:#1b283b;--panel2:#24344b;--text:#eef4ff;--muted:#aab8cc;--accent:#70d6b2;--light:#f0d9b5;--dark:#b58863}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#101827,#17263a);color:var(--text);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:22px 16px;text-align:center}header h1{margin:0;font-size:clamp(27px,5vw,40px)}header p{margin:7px 0 0;color:var(--muted)}
+main{max-width:1050px;margin:auto;padding:0 14px 36px;display:grid;grid-template-columns:minmax(280px,620px) minmax(260px,1fr);gap:18px}
+.panel{background:var(--panel);border:1px solid #33445c;border-radius:17px;padding:15px;box-shadow:0 12px 30px #0003}
+.board-wrap{width:100%;max-width:620px;margin:auto}.board{display:grid;grid-template-columns:repeat(8,1fr);border:5px solid #33445c;border-radius:8px;overflow:hidden;aspect-ratio:1}
+.square{border:0;padding:0;position:relative;display:grid;place-items:center;aspect-ratio:1;font-size:clamp(25px,6vw,59px);cursor:pointer;line-height:1}
+.square.light{background:var(--light)}.square.dark{background:var(--dark)}
+.square.selected{box-shadow:inset 0 0 0 5px #f6df55}
+.square.last-from{background:#e9c94f!important;box-shadow:inset 0 0 0 4px #a87912}
+.square.last-to{background:#9bd66d!important;box-shadow:inset 0 0 0 4px #477c2b}
+.square.last-from.last-to{background:#9bd66d!important}.square.target:after{content:"";width:22%;height:22%;border-radius:50%;background:#176a48aa;position:absolute}.square.capture:after{content:"";position:absolute;inset:4px;border:5px solid #176a48aa;border-radius:50%}
+.white-piece{color:#fffdf4;text-shadow:1px 2px 2px #222,0 0 2px #222}.black-piece{color:#171717;text-shadow:0 1px 1px #eee}
+.status{margin:12px 0;padding:11px;border-radius:10px;background:var(--panel2);font-weight:650}
+.tabs{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:13px}.tabs button,.actions button,button.primary{border:0;border-radius:9px;padding:10px 12px;background:#30445f;color:var(--text);cursor:pointer;font-weight:600}.tabs button.active,button.primary{background:var(--accent);color:#10251f}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.actions button:disabled{opacity:.4;cursor:not-allowed}
+h2{font-size:18px;margin:0 0 10px}.muted{color:var(--muted);font-size:13px}label{display:block;margin:10px 0 5px;color:var(--muted);font-size:13px}
+select,textarea,input{width:100%;background:#101b2a;color:var(--text);border:1px solid #435773;border-radius:8px;padding:10px;font:inherit}textarea{min-height:75px;resize:vertical}
+.moves{max-height:180px;overflow:auto;background:#101b2a;border-radius:9px;padding:10px;font-family:ui-monospace,monospace;font-size:13px;line-height:1.8;white-space:pre-wrap}
+.result{background:#10251f;border:1px solid #316b57;border-radius:10px;padding:11px;margin-top:10px;min-height:44px}
+.palette{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.palette button{font-size:25px;padding:6px 0;border-radius:7px;border:1px solid #52657d;background:#101b2a;color:white}.palette button.chosen{outline:3px solid var(--accent)}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:0 15px 25px}
+@media(max-width:760px){main{grid-template-columns:1fr}.panel{padding:12px}.square{font-size:clamp(27px,10vw,53px)}}
+</style>
+</head>
+<body>
+<header><h1>♟ Chess Master</h1><p>플레이 · 분석 · 포지션 편집</p></header>
+<main>
+<section class="panel">
+ <div class="board-wrap"><div id="board" class="board" aria-label="체스판"></div></div>
+ <div id="status" class="status">게임을 준비하고 있어요…</div>
+ <div class="actions">
+  <button id="undo">↶ 되돌리기</button><button id="restart">새 게임</button>
+  <button id="analyze" class="primary">최선의 수 분석</button>
+ </div>
+ <div id="analysis" class="result" aria-live="polite">분석 결과가 여기에 표시됩니다.</div>
+</section>
+<aside class="panel">
+ <div class="tabs">
+  <button class="active" data-mode="engine">엔진 대결</button>
+  <button data-mode="solo">혼자 플레이</button>
+  <button data-mode="edit">보드 편집</button>
+ </div>
+ <div id="engine-settings">
+  <h2>엔진 대결</h2>
+  <p class="muted">내가 선택한 색으로 플레이하고, 반대편은 엔진이 둡니다.</p>
+  <label for="player-color">내가 플레이할 색</label>
+  <select id="player-color"><option value="w" selected>백 (White)</option><option value="b">흑 (Black)</option></select>
+  <label for="level">엔진 탐색 깊이</label>
+  <select id="level"><option value="1">1 · 빠르게</option><option value="2" selected>2 · 보통</option><option value="3">3 · 조금 더 깊게</option></select>
+ </div>
+ <div id="solo-settings" hidden><h2>혼자 플레이</h2><p class="muted">백과 흑을 모두 직접 움직일 수 있습니다.</p></div>
+ <div id="edit-settings" hidden>
+  <h2>포지션 편집</h2><p class="muted">기물을 고른 뒤 보드의 칸을 누르세요. 지우개로 기물을 제거할 수 있습니다.</p>
+  <div id="palette" class="palette"></div>
+  <label for="edit-turn">다음 차례</label><select id="edit-turn"><option value="w">백</option><option value="b">흑</option></select>
+  <label for="fen">FEN 불러오기 / 내보내기</label><textarea id="fen" spellcheck="false"></textarea>
+  <div class="actions"><button id="loadfen">FEN 불러오기</button><button id="copyfen">FEN 복사</button><button id="finish-edit" class="primary">편집 완료</button></div>
+ </div>
+ <hr style="border:0;border-top:1px solid #3b4d65;margin:17px 0">
+ <h2>기보</h2><div id="moves" class="moves">아직 진행된 수가 없습니다.</div>
+ <p class="muted" style="margin-top:12px">오프닝 북, 전술 탐색, 기물 배치 평가를 사용하는 학습용 엔진입니다. 전문 엔진 Stockfish와 동일한 실력은 아닙니다.</p>
+</aside>
+</main>
+<footer>Chess Master · 개인 학습 및 연습용</footer>
+<script>
+(() => {
+ if(typeof Chess==="undefined"){document.getElementById("status").textContent="체스 규칙 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침하세요.";return;}
+ const glyph={wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"};
+ const files="abcdefgh", game=new Chess();
+ let mode="engine",selected=null,legalTargets=[],history=[game.fen()],editPiece=".",analysisText="",lastMove=null,engineTimer=null;
+ const boardEl=document.getElementById("board");
+ const $=id=>document.getElementById(id);
+ const palette=[["지우개","."],["♔","K"],["♕","Q"],["♖","R"],["♗","B"],["♘","N"],["♙","P"],["♚","k"],["♛","q"],["♜","r"],["♝","b"],["♞","n"],["♟","p"]];
+ function squareName(r,c){return files[c]+(8-r)}
+ function pieceAt(sq){return game.get(sq)}
+ function render(){
+  boardEl.innerHTML="";
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+   const sq=squareName(r,c),p=pieceAt(sq),el=document.createElement("button");
+   el.className="square "+((r+c)%2?"dark":"light")+(selected===sq?" selected":"")+(lastMove&&lastMove.from===sq?" last-from":"")+(lastMove&&lastMove.to===sq?" last-to":"")+(legalTargets.includes(sq)?(p?" capture":" target"):"");
+   el.setAttribute("aria-label",sq+(p?" "+p.color+p.type:""));
+   if(p){el.textContent=glyph[p.color+p.type];el.classList.add(p.color==="w"?"white-piece":"black-piece");}
+   el.addEventListener("click",()=>onSquare(sq));boardEl.appendChild(el);
+  }
+  updateStatus();updateMoves();$("fen").value=game.fen();
+ }
+ function updateStatus(){
+  let t=game.turn()==="w"?"백 차례":"흑 차례";
+  if(game.in_checkmate())t="체크메이트! "+(game.turn()==="w"?"흑":"백")+" 승리";
+  else if(game.in_stalemate())t="스테일메이트 — 무승부";
+  else if(game.in_draw())t="무승부";
+  else if(game.in_check())t+=" · 체크!";
+  $("status").textContent=t;
+  $("undo").disabled=history.length===0;
+ }
+ function updateMoves(){
+  const h=game.history();if(!h.length){$("moves").textContent="아직 진행된 수가 없습니다.";return;}
+  let out="";for(let i=0;i<h.length;i+=2)out+=(Math.floor(i/2)+1)+". "+h[i]+(h[i+1]?"   "+h[i+1]:"")+"\n";
+  if(lastMove)out+="\n▶ 마지막 수: "+lastMove.san+" ("+lastMove.from+" → "+lastMove.to+")";
+  $("moves").textContent=out;$("moves").scrollTop=$("moves").scrollHeight;
+ }
+ function clearSelection(){selected=null;legalTargets=[];}
+ function onSquare(sq){
+  if(mode==="edit"){editSquare(sq);return;}
+  if(game.game_over())return;
+  if(mode==="engine"&&game.turn()!==$("player-color").value)return;
+  const p=game.get(sq);
+  if(selected&&legalTargets.includes(sq)){
+   const result=game.move({from:selected,to:sq,promotion:"q"});
+   clearSelection();if(result){lastMove={from:result.from,to:result.to,san:result.san};history.push(game.fen());$("analysis").textContent="";render();if(mode==="engine"&&game.turn()!==$("player-color").value&&!game.game_over())scheduleEngine();}
+   return;
+  }
+  if(p&&p.color===game.turn()){
+   selected=sq;legalTargets=game.moves({square:sq,verbose:true}).map(m=>m.to);
+  }else clearSelection();
+  render();
+ }
+ const openingLines=[
+  ["e4","e5","Nf3","Nc6","Bc4","Bc5"],
+  ["e4","e5","Nf3","Nc6","Bb5","a6","Ba4","Nf6"],
+  ["e4","e5","Nc3","Nf6"], ["e4","e5","f4","exf4"],
+  ["e4","c5","Nf3","d6","d4","cxd4","Nxd4","Nf6"],
+  ["e4","c5","Nc3","Nc6","f4"], ["e4","e6","d4","d5","Nc3","Nf6"],
+  ["e4","c6","d4","d5","Nc3","dxe4"], ["e4","d5","exd5","Qxd5","Nc3","Qa5"],
+  ["e4","d6","d4","Nf6","Nc3","g6"], ["e4","Nf6","e5","Nd5","d4","d6"],
+  ["d4","d5","c4","e6","Nc3","Nf6"], ["d4","Nf6","c4","g6","Nc3","Bg7"],
+  ["d4","f5","g3","Nf6","Bg2","e6"], ["d4","d5","Nf3","Nf6","Bf4"],
+  ["c4","e5","Nc3","Nf6"], ["c4","c5","Nc3","Nc6"],
+  ["Nf3","d5","g3","Nf6","Bg2"]
+ ];
+ function bookMove(g){
+  const played=g.history();let options=[];
+  for(const line of openingLines){if(played.length<line.length&&played.every((m,i)=>m===line[i]))options.push(line[played.length]);}
+  if(!options.length)return null;
+  const legal=g.moves({verbose:true});const candidates=options.map(san=>legal.find(m=>m.san===san)).filter(Boolean);
+  return candidates.length?candidates[Math.floor(Math.random()*candidates.length)]:null;
+ }
+ const pieceValue={p:100,n:320,b:335,r:500,q:900,k:0};
+ function positionalWhite(g){
+  const b=g.board();let score=0, bishops={w:0,b:0},pawnFiles={w:Array(8).fill(0),b:Array(8).fill(0)};
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+   const p=b[r][c];if(!p)continue;const sign=p.color==='w'?1:-1,t=p.type;let v=pieceValue[t];
+   const center=7-(Math.abs(3.5-r)+Math.abs(3.5-c));
+   if(t==='n'||t==='b')v+=center*5;
+   if(t==='q')v+=center*1.5;
+   if(t==='p'){pawnFiles[p.color][c]++;v+=(p.color==='w'?(6-r):(r-1))*5; if(c>=2&&c<=5)v+=5;}
+   if(t==='r'&&((p.color==='w'&&r===1)||(p.color==='b'&&r===6)))v+=15;
+   if(t==='b')bishops[p.color]++;
+   if(t==='k'&&g.history().length<16){if(c===6||c===2)v+=22;else if(c>=3&&c<=4)v-=18;}
+   score+=sign*v;
+  }
+  if(bishops.w>=2)score+=28;if(bishops.b>=2)score-=28;
+  for(const color of ['w','b'])for(const n of pawnFiles[color])if(n>1)score+=(color==='w'?-1:1)*(n-1)*13;
+  return score;
+ }
+ function evaluate(g){
+  if(g.in_checkmate())return -100000;
+  if(g.in_draw())return 0;
+  const white=positionalWhite(g);
+  return (g.turn()==='w'?white:-white);
+ }
+ function moveOrder(m){return (m.captured?pieceValue[m.captured]*10-pieceValue[m.piece]:0)+(m.promotion?pieceValue[m.promotion]:0)+(m.san&&m.san.includes('+')?35:0)+(m.san&&m.san.includes('#')?100000:0);}
+ function orderedMoves(g,capturesOnly=false){
+  return g.moves({verbose:true}).filter(m=>!capturesOnly||m.captured||m.promotion||m.san.includes('+')).sort((a,b)=>moveOrder(b)-moveOrder(a));
+ }
+ function quiescence(g,alpha,beta,left){
+  const inCheck=g.in_check();
+  if(!inCheck){let stand=evaluate(g);if(stand>=beta)return beta;if(stand>alpha)alpha=stand;if(left<=0)return alpha;}
+  else if(left<=0)return evaluate(g);
+  const moves=inCheck?orderedMoves(g):orderedMoves(g,true);
+  for(const m of moves){g.move(m);const score=-quiescence(g,-beta,-alpha,left-1);g.undo();if(score>=beta)return beta;if(score>alpha)alpha=score;}
+  return alpha;
+ }
+ function search(g,depth,alpha,beta){
+  if(g.game_over())return g.in_checkmate()?-100000-depth:0;
+  if(depth===0)return quiescence(g,alpha,beta,4);
+  let best=-Infinity;
+  for(const m of orderedMoves(g)){g.move(m);const val=-search(g,depth-1,-beta,-alpha);g.undo();if(val>best)best=val;if(val>alpha)alpha=val;if(alpha>=beta)break;}
+  return best;
+ }
+ function getBest(g,depth){
+  let best=null,bestScore=-Infinity,alpha=-Infinity;const moves=orderedMoves(g);
+  const oldPositions=new Set(history.slice(0,-1).map(f=>f.split(' ').slice(0,4).join(' ')));
+  for(const m of moves){g.move(m);let score=-search(g,depth-1,-Infinity,-alpha);const key=g.fen().split(' ').slice(0,4).join(' ');if(oldPositions.has(key))score-=90;g.undo();if(score>bestScore){bestScore=score;best=m;}alpha=Math.max(alpha,score);}
+  return {move:best,score:bestScore};
+ }
+ function describe(m){return m?m.san+" ("+m.from+" → "+m.to+")":"합법적인 수가 없습니다.";}
+ function analyze(){
+  if(game.game_over()){$("analysis").textContent="게임이 종료되었습니다.";return;}
+  $("analysis").textContent="분석 중…";
+  setTimeout(()=>{const d=Number($("level").value),g=new Chess(game.fen()),book=bookMove(g),r=book?{move:book,score:0}:getBest(g,d);$("analysis").textContent=r.move?"추천 수: "+describe(r.move)+(book?" · 오프닝 북":" · 평가: "+(r.score/100).toFixed(2))+" · 탐색 깊이: "+d+" ply (반 수)":"합법적인 수가 없습니다.";},30);
+ }
+ function scheduleEngine(){if(engineTimer)clearTimeout(engineTimer);engineTimer=setTimeout(enginePlay,120);}
+ function enginePlay(){
+  if(mode!=="engine"||game.turn()===$("player-color").value||game.game_over())return;
+  $("status").textContent="엔진이 생각하고 있습니다…";
+  setTimeout(()=>{if(mode!=="engine"||game.turn()===$("player-color").value||game.game_over())return;const d=Number($("level").value),book=bookMove(game),r=book?{move:book,score:0}:getBest(new Chess(game.fen()),d);if(r.move){const played=game.move({from:r.move.from,to:r.move.to,promotion:"q"});if(played)lastMove={from:played.from,to:played.to,san:played.san};history.push(game.fen());$("analysis").textContent="엔진의 수: "+describe(r.move)+(book?" · 오프닝 북":" · 평가: "+(r.score/100).toFixed(2))+" · 탐색 깊이: "+d+" ply (반 수)";render();}},40);
+ }
+ function setMode(m){
+  mode=m;document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active",b.dataset.mode===m));
+  $("engine-settings").hidden=m!=="engine";$("solo-settings").hidden=m!=="solo";$("edit-settings").hidden=m!=="edit";
+  clearSelection();render();if(m==="engine"&&game.turn()!==$("player-color").value&&!game.game_over())scheduleEngine();
+ }
+ document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.mode)));
+ $("player-color").addEventListener("change",()=>{if(mode==="engine"){game.reset();history=[game.fen()];lastMove=null;clearSelection();$("analysis").textContent="색상을 변경했습니다.";render();if(game.turn()!==$("player-color").value)scheduleEngine();}});
+ $("undo").addEventListener("click",()=>{let count=1;if(mode==="engine"&&game.history().length>=2)count=2;for(let i=0;i<count;i++){if(game.history().length)game.undo();if(history.length>1)history.pop();}lastMove=game.history({verbose:true}).slice(-1)[0]||null;clearSelection();$("analysis").textContent="";render();});
+ $("restart").addEventListener("click",()=>{game.reset();history=[game.fen()];lastMove=null;clearSelection();$("analysis").textContent="새 게임을 시작했습니다.";render();if(mode==="engine"&&game.turn()!==$("player-color").value)scheduleEngine();});
+ $("analyze").addEventListener("click",analyze);
+ function renderPalette(){
+  const el=$("palette");el.innerHTML="";
+  palette.forEach(([label,p])=>{const b=document.createElement("button");b.textContent=p==="."?"⌫":glyph[p==="K"?"wk":p==="Q"?"wq":p==="R"?"wr":p==="B"?"wb":p==="N"?"wn":p==="P"?"wp":p==="k"?"bk":p==="q"?"bq":p==="r"?"br":p==="b"?"bb":p==="n"?"bn":"bp"];b.title=label;if(editPiece===p)b.classList.add("chosen");b.onclick=()=>{editPiece=p;renderPalette();};el.appendChild(b);});
+ }
+ function editSquare(sq){
+  const fen=game.fen().split(" "),rows=fen[0].split("/"),r=8-Number(sq[1]),c=files.indexOf(sq[0]);
+  let arr=[];for(const ch of rows[r]){if(/[1-8]/.test(ch))arr.push(...Array(Number(ch)).fill("."));else arr.push(ch);}
+  arr[c]=editPiece;let compact="",n=0;for(const p of arr){if(p===".")n++;else{if(n)compact+=n;n=0;compact+=p;}}if(n)compact+=n;rows[r]=compact;
+  const next=rows.join("/")+" "+$("edit-turn").value+" - - 0 1";
+  try{const candidate=new Chess();if(!candidate.load(next))throw Error();game.load(next);history=[game.fen()];lastMove=null;clearSelection();render();}catch(e){$("analysis").textContent="이 배치는 아직 유효한 체스 포지션이 아닙니다.";}
+ }
+ $("loadfen").onclick=()=>{const candidate=new Chess();if(candidate.load($("fen").value.trim())){game.load($("fen").value.trim());history=[game.fen()];lastMove=null;clearSelection();$("analysis").textContent="FEN을 불러왔습니다.";render();}else $("analysis").textContent="FEN 형식이 올바르지 않습니다.";};
+ $("copyfen").onclick=async()=>{try{await navigator.clipboard.writeText(game.fen());$("analysis").textContent="FEN을 복사했습니다.";}catch(e){$("analysis").textContent="복사할 수 없습니다. FEN 칸의 내용을 직접 복사하세요.";}};
+ $("finish-edit").onclick=()=>{if(!game.get("a1")&&!game.get("h1")){}setMode("solo");$("analysis").textContent="편집한 포지션으로 시작합니다.";};
+ renderPalette();render();
+})();
+</script>
+</body></html>
